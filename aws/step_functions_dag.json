@@ -1,0 +1,54 @@
+{
+  "Comment": "Daily Cross-Sectional Stock-Ranking Pipeline Orchestration DAG",
+  "StartAt": "IngestBhavcopy",
+  "States": {
+    "IngestBhavcopy": {
+      "Type": "Task",
+      "Resource": "arn:aws:lambda:ap-south-1:123456789012:function:IngestBhavcopy",
+      "Next": "QualityGateCheck"
+    },
+    "QualityGateCheck": {
+      "Type": "Task",
+      "Resource": "arn:aws:lambda:ap-south-1:123456789012:function:QualityGateCheck",
+      "Next": "BuildPITFeaturesJob",
+      "Catch": [
+        {
+          "ErrorEquals": ["DQFail"],
+          "Next": "HaltPipeline"
+        }
+      ]
+    },
+    "BuildPITFeaturesJob": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::glue:startJobRun.sync",
+      "Parameters": {
+        "JobName": "build_pit_features"
+      },
+      "Next": "SageMakerBatchScoring"
+    },
+    "SageMakerBatchScoring": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sagemaker:createTransformJob.sync",
+      "Parameters": {
+        "TransformJobName.$": "$.job_name",
+        "ModelName": "lambdamart-ensemble-v1"
+      },
+      "Next": "ComputeICAnalytics"
+    },
+    "ComputeICAnalytics": {
+      "Type": "Task",
+      "Resource": "arn:aws:lambda:ap-south-1:123456789012:function:ComputeICReport",
+      "Next": "PublishCalibratedShortlist"
+    },
+    "PublishCalibratedShortlist": {
+      "Type": "Task",
+      "Resource": "arn:aws:lambda:ap-south-1:123456789012:function:PublishShortlist",
+      "End": true
+    },
+    "HaltPipeline": {
+      "Type": "Fail",
+      "Error": "DQFail",
+      "Cause": "Data Quality checks failed on raw ingestion layer."
+    }
+  }
+}
